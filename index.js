@@ -471,7 +471,6 @@ function runtimeActions(account) {
     actions.push({ id: 'restart', label: '重启' })
     actions.push({ id: 'stop', label: '停止' })
   }
-  actions.push({ id: 'logs', label: '日志' })
   if (account.authenticated) actions.push({ id: 'logout', label: '登出', kind: 'danger', confirm: true })
   actions.push({ id: 'remove', label: '删除', kind: 'danger', confirm: true })
   return actions
