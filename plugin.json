@@ -3,7 +3,7 @@
   "kind": "capability",
   "protocolVersion": 1,
   "pluginId": "desktop-commander.multi",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "engines": {
     "aih": ">=1.0.0",
     "node": ">=22"
@@ -119,6 +119,11 @@
       "capability": "command",
       "version": 1,
       "failurePolicy": "deny"
+    },
+    {
+      "id": "desktop-commander.multi.instances",
+      "capability": "app.instances",
+      "version": 1
     }
   ]
 }

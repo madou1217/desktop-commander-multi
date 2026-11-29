@@ -15,6 +15,7 @@ const path = require('node:path');
 const {
   CONTRIBUTION_ID,
   PLUGIN_ID,
+  RUNTIME_CONTRIBUTION_ID,
   accountPaths,
   accountsRoot,
   hostHome,
@@ -460,6 +461,81 @@ async function readLogs(value) {
   };
 }
 
+function runtimeActions(account) {
+  const actions = []
+  if (!account.authenticated) {
+    actions.push({ id: 'login', label: '登录', kind: 'primary' })
+  } else if (!account.running) {
+    actions.push({ id: 'start', label: '启动', kind: 'primary' })
+  } else {
+    actions.push({ id: 'restart', label: '重启' })
+    actions.push({ id: 'stop', label: '停止' })
+  }
+  actions.push({ id: 'logs', label: '日志' })
+  if (account.authenticated) actions.push({ id: 'logout', label: '登出', kind: 'danger', confirm: true })
+  actions.push({ id: 'remove', label: '删除', kind: 'danger', confirm: true })
+  return actions
+}
+
+async function runtimeInstance(accountId) {
+  const account = await accountStatus(accountId)
+  return {
+    instanceId: account.accountId,
+    label: account.displayName || account.accountId,
+    state: account.state,
+    online: Boolean(account.online),
+    identity: {
+      email: account.email || '',
+      deviceId: account.deviceId || ''
+    },
+    actions: runtimeActions(account),
+    updatedAt: account.updatedAt || ''
+  }
+}
+
+async function handleRuntime(value, config) {
+  setStateRoot(config && config.stateRoot)
+  const kind = String(value.kind || 'list').trim().toLowerCase()
+  if (kind === 'list') {
+    const ids = await listAccountIds()
+    const instances = []
+    for (const id of ids) instances.push(await runtimeInstance(id))
+    return { instances }
+  }
+  if (kind === 'logs') {
+    return readLogs({ accountId: value.instanceId, lines: value.lines })
+  }
+  if (kind === 'operate') {
+    const accountId = normalizeAccountId(value.instanceId)
+    if (!accountId) return failure(value.action || 'operate', 'account_required', '需要 instanceId')
+    const action = String(value.action || '').trim().toLowerCase()
+    if (!['login', 'start', 'stop', 'restart', 'logout', 'remove', 'logs'].includes(action)) {
+      return failure(action, 'unknown_action', `未知运行态动作: ${action}`)
+    }
+    const payload = { action, accountId }
+    if (action === 'login') {
+      payload.force = Boolean(value.force)
+      if (Number(value.waitMs) > 0) payload.waitMs = Number(value.waitMs)
+    }
+    if (action === 'remove' || action === 'logout') payload.confirmed = Boolean(value.confirmed)
+    const result = await handle(payload, config)
+    if (result && result.error) {
+      return { ok: false, changed: false, message: result.error.message || result.error.code || '操作失败' }
+    }
+    if (action === 'logs') {
+      return { ok: true, changed: false, output: result.lines || [], instance: await runtimeInstance(accountId) }
+    }
+    const account = result.account || await accountStatus(accountId)
+    return {
+      ok: result.ok !== false && !account.failure,
+      changed: Boolean(result.changed),
+      message: account.failure || result.status || '',
+      instance: await runtimeInstance(accountId)
+    }
+  }
+  return { instances: [] }
+}
+
 async function handle(value, config) {
   setStateRoot(config && config.stateRoot);
   const action = String(value.action || 'describe').trim().toLowerCase();
@@ -493,6 +569,16 @@ async function handle(value, config) {
 module.exports = {
   apply(ctx, config) {
     const settings = config && typeof config === 'object' ? config : {};
+    ctx.aih.register(RUNTIME_CONTRIBUTION_ID, async (value) => {
+      const input = value && typeof value === 'object' ? value : {};
+      try {
+        return await handleRuntime(input, settings);
+      } catch (error) {
+        const message = error && error.message ? error.message : String(error);
+        process.stderr.write(`[${PLUGIN_ID}] runtime ${input.kind || 'list'} failed: ${message}\n`);
+        return { ok: false, changed: false, message };
+      }
+    });
     ctx.aih.register(CONTRIBUTION_ID, async (value) => {
       const input = value && typeof value === 'object' ? value : {};
       try {
