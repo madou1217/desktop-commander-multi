@@ -1,0 +1,4 @@
+dist/*.aih-plugin
+dist/*.sha256
+.DS_Store
+node_modules/

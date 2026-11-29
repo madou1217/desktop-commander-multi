@@ -1,0 +1,124 @@
+{
+  "manifestVersion": 1,
+  "kind": "capability",
+  "protocolVersion": 1,
+  "pluginId": "desktop-commander.multi",
+  "version": "1.1.0",
+  "engines": {
+    "aih": ">=1.0.0",
+    "node": ">=22"
+  },
+  "runtime": "node",
+  "entry": "index.js",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "desktopCommanderVersion": {
+        "type": "string",
+        "default": "0.3.4",
+        "description": "共享安装的 @wonderwhy-er/desktop-commander 版本；可用 latest，但建议固定版本"
+      },
+      "packageDir": {
+        "type": "string",
+        "description": "已存在的 desktop-commander 包目录；设置后跳过 npm 安装（用于复用 npx 缓存或离线环境）"
+      },
+      "stateRoot": {
+        "type": "string",
+        "description": "覆盖状态根目录；默认 <AIH_HOME>/run/desktop-commander。非默认 AIH_HOME 的实例部署必须显式设置"
+      },
+      "nodePath": {
+        "type": "string",
+        "description": "运行 remote 的 node 可执行文件；缺省使用插件宿主自己的 node"
+      },
+      "npmPath": {
+        "type": "string",
+        "default": "npm",
+        "description": "共享安装使用的 npm 可执行文件"
+      },
+      "remoteServerUrl": {
+        "type": "string",
+        "description": "覆盖 MCP_SERVER_URL；留空使用 https://mcp.desktopcommander.app"
+      },
+      "loginWaitMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 120000,
+        "default": 25000
+      },
+      "startWaitMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 120000,
+        "default": 20000
+      },
+      "maxRestarts": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100,
+        "default": 20
+      },
+      "proxyUrl": {
+        "type": "string",
+        "description": "HTTP 代理（例如 http://127.0.0.1:6152）；remote 子进程与登录授权都使用它"
+      },
+      "proxyBypass": {
+        "type": "string",
+        "default": "127.0.0.1,localhost,::1",
+        "description": "NO_PROXY 列表"
+      },
+      "loginSystemProxy": {
+        "type": "boolean",
+        "default": true,
+        "description": "登录时临时把系统 HTTP/HTTPS 代理指向 proxyUrl，授权完成或超时后恢复"
+      },
+      "systemProxyService": {
+        "type": "string",
+        "default": "Wi-Fi",
+        "description": "macOS 网络服务名（networksetup -listallnetworkservices）"
+      },
+      "systemProxyForce": {
+        "type": "boolean",
+        "default": false,
+        "description": "已有其它系统代理时也强制接管；默认不抢占"
+      },
+      "loginProxyTimeoutMs": {
+        "type": "integer",
+        "minimum": 60000,
+        "maximum": 3600000,
+        "default": 900000
+      }
+    }
+  },
+  "permissions": {
+    "network": [
+      "https://registry.npmjs.org",
+      "https://mcp.desktopcommander.app",
+      "https://olvbkozcufcbptfogatw.supabase.co",
+      "https://xnalhwxchxhthlmzkhal.supabase.co"
+    ],
+    "filesystem": {
+      "read": [
+        "state"
+      ],
+      "write": [
+        "state"
+      ]
+    },
+    "secrets": [],
+    "environment": [
+      "HOME",
+      "PATH",
+      "AIH_HOME_DIR"
+    ]
+  },
+  "contributes": [
+    {
+      "id": "desktop-commander.multi.command",
+      "capability": "command",
+      "version": 1,
+      "failurePolicy": "deny"
+    }
+  ]
+}
