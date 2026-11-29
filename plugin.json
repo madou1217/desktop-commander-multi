@@ -3,7 +3,7 @@
   "kind": "capability",
   "protocolVersion": 1,
   "pluginId": "desktop-commander.multi",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "engines": {
     "aih": ">=1.0.0",
     "node": ">=22"
