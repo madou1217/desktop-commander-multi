@@ -33,10 +33,10 @@ Desktop Commander 账号上线：身份被写死在同一份
 
 ```bash
 # 本地包
-aih plugin install ./dist/desktop-commander-multi-1.1.0.aih-plugin
+aih plugin install https://github.com/madou1217/desktop-commander-multi/releases/download/v1.1.6/desktop-commander-multi-1.1.6.aih-plugin
 
 # GitHub Release
-# aih plugin install https://github.com/madou1217/desktop-commander-multi/releases/download/v1.1.0/desktop-commander-multi-1.1.0.aih-plugin
+# aih plugin install https://github.com/madou1217/desktop-commander-multi/releases/download/v1.1.6/desktop-commander-multi-1.1.6.aih-plugin
 aih plugin list
 aih plugin enable desktop-commander.multi --config-json '{"desktopCommanderVersion":"0.3.4"}' --accept-permissions
 ```
