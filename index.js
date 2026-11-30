@@ -449,15 +449,17 @@ async function readLogs(value) {
   const paths = accountPaths(accountId);
   const limit = Math.max(1, Math.min(500, Number(value.lines) || 100));
   const text = await tailFile(paths.logFile, 256 * 1024);
-  const lines = stripAnsi(text).split(/\r?\n/);
-  if (lines.length > limit) lines.splice(0, lines.length - limit);
+  let lines = stripAnsi(text).split(/\r?\n/).map((line) => redact(line).slice(0, 2000));
+  if (lines.length > limit) lines = lines.slice(-limit);
+  // 单行可能是整段工具调用；RPC metadata 有大小上限，按总字节再裁一次。
+  while (lines.length > 1 && lines.join('\n').length > 30000) lines.shift();
   return {
     ok: true,
     action: 'logs',
     accountId,
     logPath: paths.logFile,
-    lines: lines.map((line) => redact(line)),
-    tail: redact(lines.join('\n'))
+    lines,
+    tail: lines.join('\n')
   };
 }
 
@@ -471,6 +473,7 @@ function runtimeActions(account) {
     actions.push({ id: 'restart', label: '重启' })
     actions.push({ id: 'stop', label: '停止' })
   }
+  actions.push({ id: 'logs', label: '日志' })
   if (account.authenticated) actions.push({ id: 'logout', label: '登出', kind: 'danger', confirm: true })
   actions.push({ id: 'remove', label: '删除', kind: 'danger', confirm: true })
   return actions
