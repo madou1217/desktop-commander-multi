@@ -30,7 +30,9 @@ const {
   generateAccountId,
   listAccountIds,
   normalizeAccountId,
-  readIdentity
+  readAccountMeta,
+  readIdentity,
+  writeAccountMeta
 } = require('./lib/accounts');
 const { prepareIsolatedHome } = require('./lib/isolation');
 const { stopHostRemoteProcesses } = require('./lib/host-processes');
@@ -118,11 +120,22 @@ async function install(config) {
   return { ok: true, action: 'install', changed: true, runtime: runtimeSummary(info) };
 }
 
+// 没有显式 name 时，用登录后的邮箱回填显示名；已有 name 不覆盖。
+async function fillDisplayName(accountId, account) {
+  if (!account) return account
+  const meta = await readAccountMeta(accountId)
+  if (String(meta.displayName || '').trim()) return account
+  const email = String(account.email || '').trim()
+  if (!email) return account
+  await writeAccountMeta(accountId, { displayName: email })
+  return { ...account, displayName: email }
+}
+
 async function listAccounts() {
   const ids = await listAccountIds();
   const accounts = [];
   for (const accountId of ids) {
-    accounts.push(await accountStatus(accountId));
+    accounts.push(await fillDisplayName(accountId, await accountStatus(accountId)));
   }
   return { ok: true, action: 'list', accounts };
 }
@@ -159,7 +172,7 @@ async function startAccount(accountId, config, value = {}) {
     if (!current.running && current.state !== 'starting') return current;
     return null;
   }, waitMs, 500);
-  const account = settled || (await accountStatus(accountId));
+  const account = await fillDisplayName(accountId, settled || (await accountStatus(accountId)));
   return {
     ok: account.state !== 'failed',
     action: value.force && !identity.authenticated ? 'login' : 'start',
@@ -262,7 +275,7 @@ async function adoptAccount(value, config) {
         return null;
       }, waitMs, 500);
     }
-    const account = started || (await accountStatus(accountId));
+    const account = await fillDisplayName(accountId, started || (await accountStatus(accountId)));
     return {
       ok: !account.failure,
       action: 'adopt',
@@ -340,7 +353,7 @@ async function login(value, config) {
       if (current.online || current.verificationUri || current.failure) return current;
       return null;
     }, waitMs, 500);
-    const account = settled || (await accountStatus(accountId));
+    const account = await fillDisplayName(accountId, settled || (await accountStatus(accountId)));
     return {
       ok: !account.failure,
       action: 'login',
@@ -359,7 +372,7 @@ async function login(value, config) {
 
 async function poll(value) {
   const accountId = requireAccount(value);
-  const account = await accountStatus(accountId);
+  const account = await fillDisplayName(accountId, await accountStatus(accountId));
   let status = 'pending';
   if (account.online) status = 'completed';
   else if (account.failure || account.state === 'failed') status = 'failed';
