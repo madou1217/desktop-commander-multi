@@ -36,7 +36,7 @@ const {
 } = require('./lib/accounts');
 const { prepareIsolatedHome } = require('./lib/isolation');
 const { stopHostRemoteProcesses } = require('./lib/host-processes');
-const { applyLoginSystemProxy, proxyEnv, restoreSnapshot, spawnLoginProxyWatcher } = require('./lib/proxy');
+const { applyLoginSystemProxy, resolveConnectionEnv, restoreSnapshot, spawnLoginProxyWatcher } = require('./lib/proxy');
 const { acquireAccountLock } = require('./lib/lock');
 const {
   ensureRuntime,
@@ -80,6 +80,15 @@ function runtimeSummary(info) {
     shared: info.shared,
     installedAt: info.installedAt || ''
   };
+}
+
+// Node 的 env 代理实验告警是噪音，管理面只保留真正的失败原因。
+function cleanCommandOutput(text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .filter((line) => !/UNDICI-EHPA|trace-warnings/.test(line))
+    .join('\n')
+    .trim();
 }
 
 async function describe(config = {}) {
@@ -156,6 +165,9 @@ async function startAccount(accountId, config, value = {}) {
   const info = await ensureRuntime(config);
   const paths = accountPaths(accountId);
   const isolation = await prepareIsolatedHome(paths.home, hostHome());
+  const connection = await resolveConnectionEnv(config, config.remoteServerUrl);
+  const warnings = isolation.warnings.slice();
+  if (connection.warning) warnings.push(connection.warning);
   const result = await startSupervisor(accountId, {
     home: isolation.home,
     hostHome: isolation.hostHome,
@@ -163,7 +175,7 @@ async function startAccount(accountId, config, value = {}) {
     nodePath: String(config.nodePath || '').trim() || process.execPath,
     serverUrl: String(config.remoteServerUrl || '').trim(),
     maxRestarts: config.maxRestarts,
-    env: { ...isolation.env, ...proxyEnv(config), npm_config_cache: isolation.env.npm_config_cache }
+    env: { ...isolation.env, ...connection.env, npm_config_cache: isolation.env.npm_config_cache }
   });
   const waitMs = Number(value.waitMs) > 0 ? Number(value.waitMs) : Number(config.startWaitMs) || 20000;
   const settled = await waitFor(async () => {
@@ -179,7 +191,7 @@ async function startAccount(accountId, config, value = {}) {
     started: result.started,
     changed: result.started,
     account,
-    warnings: isolation.warnings
+    warnings
   };
 }
 
@@ -258,6 +270,8 @@ async function adoptAccount(value, config) {
 
     let started = null;
     if (value.start !== false) {
+      const connection = await resolveConnectionEnv(config, config.remoteServerUrl);
+      if (connection.warning) warnings.push(connection.warning);
       const startResult = await startSupervisor(accountId, {
         home: isolation.home,
         hostHome: isolation.hostHome,
@@ -265,7 +279,7 @@ async function adoptAccount(value, config) {
         nodePath: String(config.nodePath || '').trim() || process.execPath,
         serverUrl: String(config.remoteServerUrl || '').trim(),
         maxRestarts: config.maxRestarts,
-        env: { ...isolation.env, ...proxyEnv(config) }
+        env: { ...isolation.env, ...connection.env }
       });
       const waitMs = Number(value.waitMs) > 0 ? Number(value.waitMs) : Number(config.startWaitMs) || 20000;
       started = await waitFor(async () => {
@@ -316,9 +330,12 @@ async function login(value, config) {
     await fsp.rm(path.join(paths.home, '.desktop-commander-device', '.mqtt'), { recursive: true, force: true }).catch(() => {});
     const info = await ensureRuntime(config);
     const isolation = await prepareIsolatedHome(paths.home, hostHome());
+    const connection = await resolveConnectionEnv(config, config.remoteServerUrl);
+    if (connection.warning) warnings.push(connection.warning);
     // 浏览器授权页走系统代理；remote 自己的 fetch 走环境代理。
+    // 代理探测失败时不再改系统代理，否则授权页也会打不开。
     let loginProxy = { applied: false };
-    if (config.proxyUrl && config.loginSystemProxy !== false) {
+    if (config.proxyUrl && config.loginSystemProxy !== false && !connection.bypassed) {
       loginProxy = await applyLoginSystemProxy(config, stateRoot());
       if (loginProxy.warning) warnings.push(loginProxy.warning);
     }
@@ -330,7 +347,7 @@ async function login(value, config) {
         nodePath: String(config.nodePath || '').trim() || process.execPath,
         serverUrl: String(config.remoteServerUrl || '').trim(),
         maxRestarts: config.maxRestarts,
-        env: { ...isolation.env, ...proxyEnv(config) }
+        env: { ...isolation.env, ...connection.env }
       });
     } catch (error) {
       if (loginProxy.applied && loginProxy.snapshotPath) {
@@ -415,17 +432,19 @@ async function logoutAccount(accountId, config) {
   const paths = accountPaths(accountId);
   const isolation = await prepareIsolatedHome(paths.home, hostHome());
   const nodePath = String(config.nodePath || '').trim() || process.execPath;
+  const connection = await resolveConnectionEnv(config, config.remoteServerUrl);
   const result = await runCommand([nodePath, info.entry, 'remote', '--logout'], {
-    env: { ...process.env, ...isolation.env, ...proxyEnv(config), AIH_DC_ACCOUNT: accountId },
+    env: { ...process.env, ...isolation.env, ...connection.env, AIH_DC_ACCOUNT: accountId },
     timeoutMs: 120000
   });
-  const output = redact(stripAnsi(`${result.stdout}\n${result.stderr}`)).trim().slice(-4000);
+  const output = cleanCommandOutput(redact(stripAnsi(`${result.stdout}\n${result.stderr}`))).slice(-4000);
+  const detail = [output, connection.warning].filter(Boolean).join('\n');
   return {
     ok: result.ok,
     action: 'logout',
     changed: result.ok,
     output,
-    error: result.ok ? undefined : { code: 'logout_failed', message: output || `exit ${result.code}${result.timedOut ? '（超时）' : ''}` },
+    error: result.ok ? undefined : { code: 'logout_failed', message: detail || `exit ${result.code}${result.timedOut ? '（超时）' : ''}` },
     account: await accountStatus(accountId)
   };
 }
@@ -494,17 +513,30 @@ function runtimeActions(account) {
 
 async function runtimeInstance(accountId) {
   const account = await accountStatus(accountId)
+  const identity = {
+    email: account.email || '',
+    deviceId: account.deviceId || ''
+  }
+  if (account.verificationUri) identity.verificationUri = account.verificationUri
+  if (account.userCode) identity.userCode = account.userCode
   return {
     instanceId: account.accountId,
     label: account.displayName || account.accountId,
     state: account.state,
     online: Boolean(account.online),
-    identity: {
-      email: account.email || '',
-      deviceId: account.deviceId || ''
-    },
+    identity,
     actions: runtimeActions(account),
     updatedAt: account.updatedAt || ''
+  }
+}
+
+function runtimeResult(account, result) {
+  return {
+    ok: result.ok !== false && !account.failure,
+    changed: Boolean(result.changed),
+    message: account.failure || result.status || '',
+    verificationUri: result.verificationUri || account.verificationUri || '',
+    userCode: result.userCode || account.userCode || ''
   }
 }
 
@@ -515,15 +547,37 @@ async function handleRuntime(value, config) {
     const ids = await listAccountIds()
     const instances = []
     for (const id of ids) instances.push(await runtimeInstance(id))
-    return { instances }
+    // 全局动作与实例无关：宿主据此渲染“添加账号”，不要求先有实例。
+    return { instances, actions: [{ id: 'create', label: '添加账号', kind: 'primary' }] }
   }
   if (kind === 'logs') {
     return readLogs({ accountId: value.instanceId, lines: value.lines })
   }
   if (kind === 'operate') {
-    const accountId = normalizeAccountId(value.instanceId)
-    if (!accountId) return failure(value.action || 'operate', 'account_required', '需要 instanceId')
     const action = String(value.action || '').trim().toLowerCase()
+    if (action === 'create') {
+      const accountId = generateAccountId()
+      await ensureAccount(accountId, value.label || value.name)
+      const result = await handle({
+        action: 'login',
+        accountId,
+        name: value.label || value.name,
+        force: true,
+        waitMs: Number(value.waitMs) || undefined
+      }, config)
+      if (result && result.error) {
+        return { ok: false, changed: false, message: result.error.message || result.error.code || '操作失败' }
+      }
+      const account = result.account || await accountStatus(accountId)
+      return {
+        ...runtimeResult(account, result),
+        action: 'create',
+        instanceId: accountId,
+        instance: await runtimeInstance(accountId)
+      }
+    }
+    const accountId = normalizeAccountId(value.instanceId)
+    if (!accountId) return failure(action || 'operate', 'account_required', '需要 instanceId')
     if (!['login', 'start', 'stop', 'restart', 'logout', 'remove', 'logs'].includes(action)) {
       return failure(action, 'unknown_action', `未知运行态动作: ${action}`)
     }
@@ -542,9 +596,7 @@ async function handleRuntime(value, config) {
     }
     const account = result.account || await accountStatus(accountId)
     return {
-      ok: result.ok !== false && !account.failure,
-      changed: Boolean(result.changed),
-      message: account.failure || result.status || '',
+      ...runtimeResult(account, result),
       instance: await runtimeInstance(accountId)
     }
   }
@@ -606,5 +658,5 @@ module.exports = {
     });
   },
   // 导出给真实进程级测试使用；插件宿主只调用 apply。
-  _internal: { handle, describe, ACTIONS }
+  _internal: { handle, handleRuntime, describe, ACTIONS }
 };

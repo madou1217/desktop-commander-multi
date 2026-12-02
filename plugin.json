@@ -3,7 +3,7 @@
   "kind": "capability",
   "protocolVersion": 1,
   "pluginId": "desktop-commander.multi",
-  "version": "1.1.7",
+  "version": "1.2.0",
   "engines": {
     "aih": ">=1.0.0",
     "node": ">=22"
@@ -62,6 +62,18 @@
       "proxyUrl": {
         "type": "string",
         "description": "HTTP 代理（例如 http://127.0.0.1:6152）；remote 子进程与登录授权都使用它"
+      },
+      "proxyFallback": {
+        "type": "boolean",
+        "default": true,
+        "description": "代理探测失败时本次直连（false 则继续按 proxyUrl 使用代理）"
+      },
+      "proxyProbeTimeoutMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 30000,
+        "default": 4000,
+        "description": "启动前对代理做 CONNECT 探测的超时（毫秒）"
       },
       "proxyBypass": {
         "type": "string",

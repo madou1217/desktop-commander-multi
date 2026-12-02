@@ -132,6 +132,8 @@ aih plugin enable desktop-commander.multi \
 | 配置 | 默认 | 说明 |
 |---|---|---|
 | `proxyUrl` | 空 | HTTP 代理；为空则完全不使用代理 |
+| `proxyFallback` | `true` | 启动/登出前探测代理；CONNECT 失败时本次直连并给出警告 |
+| `proxyProbeTimeoutMs` | `4000` | 代理 CONNECT 探测超时（毫秒） |
 | `proxyBypass` | `127.0.0.1,localhost,::1` | `NO_PROXY` 与系统代理绕过列表 |
 | `loginSystemProxy` | `true` | 登录时临时接管系统代理 |
 | `systemProxyService` | `Wi-Fi` | `networksetup -listallnetworkservices` 中的名称 |
@@ -140,6 +142,17 @@ aih plugin enable desktop-commander.multi \
 
 系统代理的写入/恢复由 detached `proxy-watch.mjs` 负责：即使插件宿主重启，
 授权成功或 15 分钟超时后也会恢复，不会长期占用系统代理。
+
+代理入口失效时（例如上游租约断开导致 `CONNECT` 直接返回 403），启动、登录和
+登出都会先做一次隧道探测；探测失败则本次直连并在结果里带回原因，避免只看到
+`fetch failed`。需要严格固定出口时把 `proxyFallback` 设为 `false`。
+
+## 3.2 WebUI 添加账号
+
+「开发工具 → 应用与集成 → 插件与资源 → AIH 能力插件」选择
+`desktop-commander · multi`，点「管理实例」后右上角的「添加账号」会新建独立
+账号并启动设备码登录；弹窗给出授权地址与用户码，完成后点「我已授权，刷新状态」
+即可看到 online。
 
 ## 4. 状态含义
 
